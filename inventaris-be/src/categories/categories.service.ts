@@ -3,8 +3,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { handlePrismaError } from '../common/prisma-error.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCategoryDto } from './dto/create-category.dto.js';
+import { UpdateCategoryDto } from './dto/update-category.dto.js';
 
 @Injectable()
 export class CategoriesService {
@@ -12,23 +14,14 @@ export class CategoriesService {
 
   findAll() {
     return this.prisma.category.findMany({
-      orderBy: { createdAt: 'desc' },
-      include: {
-        _count: {
-          select: { products: true },
-        },
-      },
+      orderBy: { name: 'asc' },
+      include: { _count: { select: { products: true } } },
     });
   }
 
   async findOne(id: string) {
     const category = await this.prisma.category.findUnique({
       where: { id },
-      include: {
-        _count: {
-          select: { products: true },
-        },
-      },
     });
     if (!category) {
       throw new NotFoundException('Kategori tidak ditemukan');
@@ -37,30 +30,41 @@ export class CategoriesService {
   }
 
   async create(dto: CreateCategoryDto) {
-    const existing = await this.prisma.category.findUnique({
-      where: { name: dto.name },
-    });
-    if (existing) {
-      throw new ConflictException('Nama kategori sudah ada');
+    try {
+      return await this.prisma.category.create({
+        data: { name: dto.name },
+      });
+    } catch (error) {
+      handlePrismaError(error, { unique: 'Nama kategori sudah ada' });
     }
+  }
 
-    return this.prisma.category.create({
-      data: { name: dto.name },
-    });
+  async update(id: string, dto: UpdateCategoryDto) {
+    try {
+      return await this.prisma.category.update({
+        where: { id },
+        data: dto,
+      });
+    } catch (error) {
+      handlePrismaError(error, {
+        unique: 'Nama kategori sudah ada',
+        notFound: 'Kategori tidak ditemukan',
+      });
+    }
   }
 
   async remove(id: string) {
-    const category = await this.prisma.category.findUnique({
-      where: { id },
-      include: { _count: { select: { products: true } } },
+    const productCount = await this.prisma.product.count({
+      where: { categoryId: id },
     });
-    if (!category) {
-      throw new NotFoundException('Kategori tidak ditemukan');
-    }
-    if (category._count.products > 0) {
+    if (productCount > 0) {
       throw new ConflictException('Kategori masih digunakan oleh produk');
     }
 
-    await this.prisma.category.delete({ where: { id } });
+    try {
+      await this.prisma.category.delete({ where: { id } });
+    } catch (error) {
+      handlePrismaError(error, { notFound: 'Kategori tidak ditemukan' });
+    }
   }
 }

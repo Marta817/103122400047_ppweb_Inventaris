@@ -1,43 +1,40 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { handlePrismaError } from '../common/prisma-error.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
+import { QueryProductDto } from './dto/query-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 
-interface FindProductsFilter {
-  search?: string;
-  categoryId?: string;
-  lowStock?: string;
-}
-
-const LOW_STOCK_THRESHOLD = 5;
+const DEFAULT_TAKE = 20;
 
 @Injectable()
 export class ProductsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(filter: FindProductsFilter) {
-    const where: Prisma.ProductWhereInput = {};
-
-    if (filter.search?.trim()) {
-      where.name = {
-        contains: filter.search.trim(),
-        mode: 'insensitive',
-      };
-    }
-
-    if (filter.categoryId) {
-      where.categoryId = filter.categoryId;
-    }
-
-    if (filter.lowStock === 'true') {
-      where.stock = { lte: LOW_STOCK_THRESHOLD };
-    }
-
+  findAll(query: QueryProductDto) {
     return this.prisma.product.findMany({
-      where,
+      where: {
+        categoryId: query.categoryId,
+        name: query.search
+          ? { contains: query.search, mode: 'insensitive' }
+          : undefined,
+        // lowStock disaring di basis data: stock <= minStock (bandingkan 2 kolom)
+        stock: query.lowStock
+          ? { lte: this.prisma.product.fields.minStock }
+          : undefined,
+      },
       include: { category: true },
+      // Opsi 12.6.2: ambil kolom seperlunya. HATI-HATI: form edit di frontend
+      // memakai description & categoryId, jangan dihilangkan.
+      // select: {
+      //   id: true, name: true, sku: true, description: true, price: true,
+      //   stock: true, minStock: true, categoryId: true,
+      //   createdAt: true, updatedAt: true,
+      //   category: { select: { id: true, name: true } },
+      // },
       orderBy: { createdAt: 'desc' },
+      skip: query.skip ?? 0,
+      take: query.take ?? DEFAULT_TAKE,
     });
   }
 
@@ -53,40 +50,40 @@ export class ProductsService {
   }
 
   async create(dto: CreateProductDto) {
-    const category = await this.prisma.category.findUnique({
-      where: { id: dto.categoryId },
-    });
-    if (!category) {
-      throw new NotFoundException('Kategori tidak ditemukan');
+    try {
+      return await this.prisma.product.create({
+        data: dto,
+        include: { category: true },
+      });
+    } catch (error) {
+      handlePrismaError(error, {
+        unique: 'SKU sudah digunakan',
+        foreignKey: 'Kategori tidak ditemukan',
+      });
     }
-
-    return this.prisma.product.create({
-      data: dto,
-      include: { category: true },
-    });
   }
 
   async update(id: string, dto: UpdateProductDto) {
-    await this.findOne(id);
-
-    if (dto.categoryId) {
-      const category = await this.prisma.category.findUnique({
-        where: { id: dto.categoryId },
+    try {
+      return await this.prisma.product.update({
+        where: { id },
+        data: dto,
+        include: { category: true },
       });
-      if (!category) {
-        throw new NotFoundException('Kategori tidak ditemukan');
-      }
+    } catch (error) {
+      handlePrismaError(error, {
+        unique: 'SKU sudah digunakan',
+        foreignKey: 'Kategori tidak ditemukan',
+        notFound: 'Produk tidak ditemukan',
+      });
     }
-
-    return this.prisma.product.update({
-      where: { id },
-      data: dto,
-      include: { category: true },
-    });
   }
 
   async remove(id: string) {
-    await this.findOne(id);
-    await this.prisma.product.delete({ where: { id } });
+    try {
+      await this.prisma.product.delete({ where: { id } });
+    } catch (error) {
+      handlePrismaError(error, { notFound: 'Produk tidak ditemukan' });
+    }
   }
 }

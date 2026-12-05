@@ -20,6 +20,7 @@ Content-Type: application/json
 
 {
   "name": "Mouse Wireless",
+  "sku": "MW-001",
   "price": 150000,
   "stock": 4,
   "categoryId": "{{createCategory.response.body.id}}"

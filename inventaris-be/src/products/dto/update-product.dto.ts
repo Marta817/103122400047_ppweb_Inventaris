@@ -16,6 +16,16 @@ export class UpdateProductDto {
   name?: string;
 
   @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  sku?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
   @IsInt()
   @Min(0)
   price?: number;
@@ -24,6 +34,11 @@ export class UpdateProductDto {
   @IsInt()
   @Min(0)
   stock?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  minStock?: number;
 
   @IsOptional()
   @IsUUID()
